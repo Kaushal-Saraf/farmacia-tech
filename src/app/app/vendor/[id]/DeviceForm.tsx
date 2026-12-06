@@ -5,6 +5,7 @@ import { ExternalLink, Loader2, LocateFixed } from "lucide-react";
 import { Button } from "@/components/Button";
 import { updateDevice, type DeviceFormState } from "../actions";
 import { inputClass } from "../../ui";
+import { LocationPicker } from "./LocationPicker";
 
 type Device = {
   id: string;
@@ -49,9 +50,9 @@ export function DeviceForm({ device, unit }: { device: Device; unit: string }) {
           accuracy > ROUGH_METRES
             ? {
                 status: "rough",
-                message: `Only approximate: could be ${distance(accuracy)} off. This computer probably has no GPS, so the browser guessed from your internet connection. Press the button on your phone next to the device instead, or paste the coordinates from Google Maps.`,
+                message: `Only approximate: could be ${distance(accuracy)} off. This computer probably has no GPS, so the browser guessed from your internet connection. Drag the pin on the map to the exact spot, or press the button on your phone next to the device.`,
               }
-            : { status: "done", message: `Found, accurate to about ${distance(accuracy)}. Check it on the map, then press Save.` },
+            : { status: "done", message: `Found, accurate to about ${distance(accuracy)}. Check the pin on the map, then press Save.` },
         );
       },
       (err) =>
@@ -96,14 +97,25 @@ export function DeviceForm({ device, unit }: { device: Device; unit: string }) {
           <div>
             <p className="text-sm font-medium text-ink">Map location</p>
             <p className="text-xs text-muted">
-              Stand next to the device and press the button on your phone: phones have GPS, most laptops don&apos;t. Or copy the
-              coordinates from Google Maps (right-click the spot, or long-press on a phone) and paste them into Latitude.
+              Put the pin on the device on the map. Or, standing next to the device, press the button on your phone: phones have
+              GPS, most laptops don&apos;t. Coordinates copied from Google Maps can be pasted into Latitude.
             </p>
           </div>
           <Button type="button" variant="secondary" onClick={locate} disabled={geo.status === "locating"} className="px-4 py-2.5">
             {geo.status === "locating" ? <Loader2 className="h-4 w-4 animate-spin" /> : <LocateFixed className="h-4 w-4" />}
             {geo.status === "locating" ? "Finding location…" : "Use my current location"}
           </Button>
+        </div>
+        <div className="mt-4">
+          <LocationPicker
+            lat={lat}
+            lng={lng}
+            onPick={(a, b) => {
+              setLat(a);
+              setLng(b);
+              setGeo({ status: "idle" }); // a GPS warning no longer applies once the pin is placed by hand
+            }}
+          />
         </div>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <label className="text-xs font-medium text-muted">
