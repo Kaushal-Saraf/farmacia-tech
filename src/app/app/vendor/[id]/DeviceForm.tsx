@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useState, type ClipboardEvent } from "react";
 import { ExternalLink, Loader2, LocateFixed } from "lucide-react";
 import { Button } from "@/components/Button";
 import { updateDevice, type DeviceFormState } from "../actions";
@@ -15,7 +15,17 @@ type Device = {
   low_stock_at: number;
 };
 
-type Geo = { status: "idle" | "locating" | "done" | "error"; message?: string };
+type Geo = { status: "idle" | "locating" | "done" | "rough" | "error"; message?: string };
+
+/** Worse than this, the browser guessed from the network (no GPS): fine for a city, not for a shop. */
+const ROUGH_METRES = 100;
+const distance = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`);
+
+/** "28.669200, 77.453800" as copied from Google Maps (or with a space instead of the comma). */
+function parsePair(text: string): [string, string] | null {
+  const m = /^\s*(-?\d{1,2}(?:\.\d+)?)\s*[,\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*$/.exec(text);
+  return m ? [m[1], m[2]] : null;
+}
 
 /** The operator sets the device's name and location. "Use my current location" fills the coordinates. */
 export function DeviceForm({ device, unit }: { device: Device; unit: string }) {
@@ -34,7 +44,15 @@ export function DeviceForm({ device, unit }: { device: Device; unit: string }) {
       (pos) => {
         setLat(pos.coords.latitude.toFixed(6));
         setLng(pos.coords.longitude.toFixed(6));
-        setGeo({ status: "done", message: `Found, accurate to about ${Math.round(pos.coords.accuracy)} m. Check it on the map, then press Save.` });
+        const accuracy = pos.coords.accuracy;
+        setGeo(
+          accuracy > ROUGH_METRES
+            ? {
+                status: "rough",
+                message: `Only approximate: could be ${distance(accuracy)} off. This computer probably has no GPS, so the browser guessed from your internet connection. Press the button on your phone next to the device instead, or paste the coordinates from Google Maps.`,
+              }
+            : { status: "done", message: `Found, accurate to about ${distance(accuracy)}. Check it on the map, then press Save.` },
+        );
       },
       (err) =>
         setGeo({
@@ -48,6 +66,15 @@ export function DeviceForm({ device, unit }: { device: Device; unit: string }) {
         }),
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
     );
+  }
+
+  // Pasting "lat, lng" into either box fills both.
+  function pastePair(e: ClipboardEvent<HTMLInputElement>) {
+    const pair = parsePair(e.clipboardData.getData("text"));
+    if (!pair) return;
+    e.preventDefault();
+    setLat(pair[0]);
+    setLng(pair[1]);
   }
 
   const mapUrl = lat && lng ? `https://www.google.com/maps?q=${encodeURIComponent(`${lat},${lng}`)}` : null;
@@ -68,7 +95,10 @@ export function DeviceForm({ device, unit }: { device: Device; unit: string }) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-sm font-medium text-ink">Map location</p>
-            <p className="text-xs text-muted">Stand next to the device and press the button on your phone. Your browser will ask for permission.</p>
+            <p className="text-xs text-muted">
+              Stand next to the device and press the button on your phone: phones have GPS, most laptops don&apos;t. Or copy the
+              coordinates from Google Maps (right-click the spot, or long-press on a phone) and paste them into Latitude.
+            </p>
           </div>
           <Button type="button" variant="secondary" onClick={locate} disabled={geo.status === "locating"} className="px-4 py-2.5">
             {geo.status === "locating" ? <Loader2 className="h-4 w-4 animate-spin" /> : <LocateFixed className="h-4 w-4" />}
@@ -78,15 +108,15 @@ export function DeviceForm({ device, unit }: { device: Device; unit: string }) {
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <label className="text-xs font-medium text-muted">
             Latitude
-            <input name="latitude" inputMode="decimal" value={lat} onChange={(e) => setLat(e.target.value)} className={inputClass} placeholder="28.669200" />
+            <input name="latitude" inputMode="decimal" value={lat} onChange={(e) => setLat(e.target.value)} onPaste={pastePair} className={inputClass} placeholder="28.669200" />
           </label>
           <label className="text-xs font-medium text-muted">
             Longitude
-            <input name="longitude" inputMode="decimal" value={lng} onChange={(e) => setLng(e.target.value)} className={inputClass} placeholder="77.453800" />
+            <input name="longitude" inputMode="decimal" value={lng} onChange={(e) => setLng(e.target.value)} onPaste={pastePair} className={inputClass} placeholder="77.453800" />
           </label>
         </div>
         {geo.message && (
-          <p role={geo.status === "error" ? "alert" : "status"} className={`mt-3 text-sm ${geo.status === "error" ? "text-red-600" : "text-emerald-700"}`}>
+          <p role={geo.status === "error" ? "alert" : "status"} className={`mt-3 text-sm ${geo.status === "error" ? "text-red-600" : geo.status === "rough" ? "text-amber-700" : "text-emerald-700"}`}>
             {geo.message}
           </p>
         )}
