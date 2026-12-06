@@ -9,6 +9,7 @@ import { setMachineActive } from "../actions";
 import { Card, PageTitle } from "../../ui";
 import { DeviceForm } from "./DeviceForm";
 import { SecretsPanel } from "./SecretsPanel";
+import { DeletePanel } from "./DeletePanel";
 import { SubmitButton } from "@/components/SubmitButton";
 
 export const metadata: Metadata = { title: "Device" };
@@ -53,6 +54,11 @@ export default async function DevicePage({ params }: PageProps<"/app/vendor/[id]
     const { data } = await supabase.from("profiles").select("full_name, phone").eq("id", d.owner_id).maybeSingle();
     owner = data;
   }
+
+  // What deleting the device would remove, so admin can tell a test device from one with real history.
+  const count = async (table: "stock" | "scan_events" | "stock_movements") =>
+    (await supabase.from(table).select("id", { count: "exact", head: true }).eq("machine_id", d.id)).count ?? 0;
+  const [stockLines, scans, movements] = isAdmin ? await Promise.all([count("stock"), count("scan_events"), count("stock_movements")]) : [0, 0, 0];
 
   const facts: [string, string][] = [
     ["Device ID", d.code],
@@ -150,6 +156,12 @@ export default async function DevicePage({ params }: PageProps<"/app/vendor/[id]
           <div className="mt-5">
             <SecretsPanel machineId={d.id} linked={Boolean(d.owner_id)} />
           </div>
+          <DeletePanel
+            machineId={d.id}
+            code={d.code}
+            ownerName={d.owner_id ? (owner?.full_name ?? "the operator") : null}
+            records={{ stock: stockLines, scans, movements }}
+          />
         </Card>
       )}
     </>

@@ -102,6 +102,34 @@ export async function setMachineActive(formData: FormData) {
   revalidatePath(`/app/vendor/${id}`);
 }
 
+export type DeleteState = { error?: string };
+
+/**
+ * Deletes a device for good, with its slots, stock, scans and stock log (the database cascades them).
+ * A device with orders can't be deleted (the database refuses): deactivate it instead.
+ */
+export async function deleteDevice(_prev: DeleteState, formData: FormData): Promise<DeleteState> {
+  const { supabase } = await requireViewer(["admin"]);
+  const id = String(formData.get("machine_id") ?? "");
+  if (!isUuid(id)) return { error: "Device not found." };
+
+  const { data: m } = await supabase.from("machines").select("code").eq("id", id).maybeSingle();
+  if (!m) return { error: "Device not found." };
+  if (String(formData.get("confirm") ?? "").trim().toUpperCase() !== m.code.toUpperCase()) {
+    return { error: `Type the Device ID, ${m.code}, to confirm.` };
+  }
+
+  const { data, error } = await supabase.from("machines").delete().eq("id", id).select("id");
+  if (error?.code === "23503") return { error: "This device has orders, so it can't be deleted. Deactivate it instead." };
+  if (error || !data?.length) {
+    console.error("[deleteDevice]", error?.code ?? "no row deleted", error?.message ?? "");
+    return { error: "Couldn't delete the device. Please try again." };
+  }
+
+  revalidatePath("/app", "layout"); // device lists and the review/alert counts
+  redirect("/app/vendor");
+}
+
 // ---------- Operator --------------------------------------------------------
 
 /** Links a device to the signed-in operator using the Device ID and the pairing code shown on the device's screen. */
