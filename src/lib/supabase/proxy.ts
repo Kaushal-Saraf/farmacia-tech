@@ -45,7 +45,7 @@ export async function updateSession(request: NextRequest) {
   const as = request.nextUrl.searchParams.get("as");
   if (user && (door || pathname === "/app")) {
     const chosen = door ? door[1] : isSide(as) && as !== "admin" ? as : undefined;
-    const home = await portalHome(supabase, user.id, chosen ?? request.cookies.get(SIDE_COOKIE)?.value);
+    const home = await portalHome(supabase, user.id, chosen ?? request.cookies.get(SIDE_COOKIE)?.value, Boolean(door));
     if (home) {
       const url = request.nextUrl.clone();
       url.pathname = home;
@@ -57,13 +57,18 @@ export async function updateSession(request: NextRequest) {
   return response;
 }
 
-/** The home page for this user's side, or the name step for a new patient. Null if unknown. */
-async function portalHome(supabase: SupabaseClient, userId: string, side: string | undefined) {
+/**
+ * The home page for this user's side, or the name step for a new patient. Null (no redirect) if unknown,
+ * or if the admin account opens a phone sign-in page: it must be able to sign in there as an operator,
+ * doctor or patient, which replaces the admin session.
+ */
+async function portalHome(supabase: SupabaseClient, userId: string, side: string | undefined, fromDoor: boolean) {
   type Row = { role: Role; roles?: Role[]; full_name: string | null };
   let { data, error } = await supabase.from("profiles").select("role, roles, full_name").eq("id", userId).maybeSingle<Row>();
   if (error?.code === "42703") ({ data, error } = await supabase.from("profiles").select("role, full_name").eq("id", userId).maybeSingle<Row>());
   if (error || !data) return null;
   const roles = data.roles ?? ["patient", data.role];
+  if (roles.includes("admin") && fromDoor) return null;
   const current: Side = roles.includes("admin")
     ? "admin" // the admin account only ever uses the admin side
     : isSide(side) && side !== "admin" ? side : data.role;
